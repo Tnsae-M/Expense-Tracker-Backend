@@ -4,7 +4,7 @@ export const incomeInput = z.object({
   source: z.string().max(15, "source can't be more than 15 chars"),
   amount: z.number().positive("amount must be a positive number"),
   date: z.coerce.date().default(new Date()).optional(),
-  userId: z.string(),
+  // userId: z.string().optional(),
 });
 export type incomeInputType = z.infer<typeof incomeInput>;
 export const incomeQuerySchema = z.object({
