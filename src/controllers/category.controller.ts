@@ -6,9 +6,11 @@ import {
   deleteCategory,
 } from "../services/category.service";
 import { catchAsync } from "../utils/catch.async";
+import { CategorySchema } from "../schemas/category.schema";
 
 export const newCategory = catchAsync(async (req: Request, res: Response) => {
-  const newCategory = await createCategory(req.body);
+  const validData=CategorySchema.parse(req.body);
+  const newCategory = await createCategory(validData);
   res.status(201).json({
     success: true,
     message: "category created successfully",
