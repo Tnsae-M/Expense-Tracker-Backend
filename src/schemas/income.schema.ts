@@ -13,4 +13,5 @@ export const incomeQuerySchema = z.object({
   userId: z.string().optional(),
   source: z.string().optional(),
 });
+export const incomeUpdateSchema=incomeInput.partial();
 export type IncomeQueryType = z.infer<typeof incomeQuerySchema>;
