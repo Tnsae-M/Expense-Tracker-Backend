@@ -8,6 +8,8 @@ import {
 } from "../services/expense.service";
 import { expenseInput, expenseQuerySchema } from "../schemas/expense.schema";
 import { serializePrismaResult } from "../utils/prisma-serializer";
+import { ExpenseUpdateSchema } from "../schemas/expense.schema";
+import { appError } from "../utils/appError";
 export const newExpense = catchAsync(async (req: Request, res: Response) => {
   const id = req.user?.tokenUserId!;
   const validData = expenseInput.parse(req.body);
@@ -39,15 +41,20 @@ export const getExpenseByFilter = catchAsync(
 );
 export const updateExpenseById = catchAsync(
   async (req: Request, res: Response) => {
+
     const expenseId = Number(req.params.id);
+    if(!Number.isInteger(expenseId)||expenseId<=0){
+      throw new appError("Invalid Expense id",400);
+    }
     const uid = req.user?.tokenUserId!;
-    if (Object.keys(req.body).length === 0) {
+    const validData=ExpenseUpdateSchema.parse(req.body);
+    if (Object.keys(validData).length === 0) {
       return res.status(200).json({
         success: true,
         message: "No changes detected, Expense remains unchanged",
       });
     }
-    const updatedExpense = await updateExpense(req.body, expenseId, uid);
+    const updatedExpense = await updateExpense(validData, expenseId, uid);
     res.status(200).json({
       success: true,
       message: "Expense updated successfully",
@@ -58,6 +65,9 @@ export const updateExpenseById = catchAsync(
 export const deleteExpenseById = catchAsync(
   async (req: Request, res: Response) => {
     const expenseId = Number(req.params.id);
+    if(!Number.isInteger(expenseId)||expenseId<=0){
+      throw new appError("Invalid Expense id",400);
+    }
     const uid = req.user?.tokenUserId!;
     await deleteExpense(expenseId, uid);
     res.status(204).send();
