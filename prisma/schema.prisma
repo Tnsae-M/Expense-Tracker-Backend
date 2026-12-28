@@ -43,7 +43,7 @@ model Expense{
   userId String
   user User @relation(fields:[userId],references:[id],onDelete:Cascade)
   //index
-  @@index([userId])
+  @@index([userId,date])
   // relationship to category
   categoryId Int
   category Category @relation(fields:[categoryId],references:[id])
@@ -61,5 +61,5 @@ model Income{
   userId String
   user User @relation(fields:[userId],references:[id],onDelete:Cascade)
   //index
-  @@index([userId])
+  @@index([userId,date])
 }
