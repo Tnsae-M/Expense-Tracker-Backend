@@ -12,12 +12,15 @@ import incomeRoutes from "./routes/income.routes";
 import analyticsRoute from "./routes/analytics.routes";
 import { globalErrorHandler } from "./middleware/error.guard";
 import { appError } from "./utils/appError";
+import { prisma } from "./config/lib";
 const app = express();
 app.set("trust proxy", 1);
 app.use(express.json());
 app.use(helmet());
 app.use(cors()); // or cors({ origin: "http://localhost:3000" }) for specific origin of frontend
-app.use(morgan("dev"));
+if (process.env.NODE_ENV !== "production") {
+  app.use(morgan("dev"));
+}
 app.use(globalLimiter);
 app.use(cookieParser());
 //defined routes
@@ -28,10 +31,19 @@ app.use("/api/v1/expenses", expenseRoutes);
 app.use("/api/v1/income", incomeRoutes);
 app.use("/api/v1/analytics", analyticsRoute);
 //server status routes
-app.get("/health", (req: Request, res: Response) => {
-  res.status(200).json({
-    message: "Server is running",
-  });
+app.get("/health", async (req: Request, res: Response) => {
+  try {
+    await prisma.$queryRaw`SELECT 1`;
+    res.status(200).json({
+      message: "Server is running",
+      database: "connected",
+    });
+  } catch {
+    res.status(503).json({
+      message: "Service unavailable",
+      database: "disconnected",
+    });
+  }
 });
 app.get("/start", (req: Request, res: Response) => {
   res.status(200).json({
