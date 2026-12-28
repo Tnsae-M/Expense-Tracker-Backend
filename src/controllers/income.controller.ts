@@ -55,6 +55,9 @@ const updateIncomeController = catchAsync(
 const deleteIncomeController = catchAsync(
   async (req: Request, res: Response) => {
     const id = Number(req.params.id);
+    if(!Number.isInteger(id)||id<=0){
+      throw new appError("Invalid income id",400);
+    }
     const uid = req.user?.tokenUserId!;
     await deleteIncome(id, uid);
     res.status(204).send();

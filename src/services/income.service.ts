@@ -19,12 +19,12 @@ async function addIncome(
   if (!user) {
     throw new appError("User not found", 404);
   }
-  income.userId = userId;
-  if (income.date) {
-    income.date = new Date(income.date);
-  }
   const newIncome = await prisma.income.create({
-    data: income,
+    data: {
+      ...income,
+      userId,
+      date: income.date ? new Date(income.date) : undefined,
+    },
   });
   return newIncome;
 }
