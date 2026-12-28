@@ -24,6 +24,13 @@ export const getMonthlyAnalytics = async function (
       lte: endDate,
     },
   };
+  const categoryGroupsQuery = prisma.expense.groupBy({
+    by: ["categoryId"],
+    _sum: { amount: true },
+    orderBy: { _sum: { amount: "desc" } },
+    where: { ...whereClause, categoryId: targetId },
+  });
+
   const [totalIncome, totalExpense, categoryGroups, userBudget] =
     await prisma.$transaction([
       prisma.income.aggregate({
@@ -34,12 +41,7 @@ export const getMonthlyAnalytics = async function (
         _sum: { amount: true },
         where: whereClause,
       }),
-      prisma.expense.groupBy({
-        by: ["categoryId"],
-        _sum: { amount: true },
-        orderBy: { _sum: { amount: "desc" } },
-        where: { ...whereClause, categoryId: targetId },
-      }),
+      categoryGroupsQuery,
       prisma.user.findUnique({
         where: { id: userId },
         select: { monthlyBudget: true },
@@ -67,15 +69,15 @@ export const getMonthlyAnalytics = async function (
   const categoryMap = new Map(categories.map((c) => [c.id, c.name]));
   const categorySummary = categoryGroups.map((group) => ({
     category: categoryMap.get(group.categoryId) || "Unknown",
-    totalSpent: Number(group._sum.amount || 0),
+    totalSpent: Number(group._sum?.amount ?? 0),
   }));
-  const topSpendingSummary =
-    topSpendingCategory.length > 0
-      ? {
-          name: categoryMap.get(topSpendingCategory[0].categoryId),
-          totalSpent: Number(topSpendingCategory[0]._sum.amount || 0),
-        }
-      : null;
+  const topGroup = topSpendingCategory[0];
+  const topSpendingSummary = topGroup
+    ? {
+        name: categoryMap.get(topGroup.categoryId),
+        totalSpent: Number(topGroup._sum?.amount ?? 0),
+      }
+    : null;
   const remainingBalance = monthlyIncome - monthlyExpense;
   return {
     totalIncome: monthlyIncome,
