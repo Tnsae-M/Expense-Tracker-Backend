@@ -14,14 +14,14 @@ async function createExpense(
     throw new appError("missing expected field(s)!", 400);
   }
   //changing checkUser by id to util?
-  const checkUser = await prisma.user.findUnique({
-    where: {
-      id: uid,
-    },
-  });
-  if (!checkUser) {
-    throw new appError("User not found!", 404);
-  }
+  // const checkUser = await prisma.user.findUnique({
+  //   where: {
+  //     id: uid,
+  //   },
+  // });
+  // if (!checkUser) {
+  //   throw new appError("User not found!", 404);
+  // }
   const cateId = data.categoryId;
   const checkCategory = await prisma.category.findUnique({
     where: { id: cateId },

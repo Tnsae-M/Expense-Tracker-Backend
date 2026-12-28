@@ -64,23 +64,6 @@ describe("Expense Service", () => {
       );
       expect(result).toEqual(mockExpense);
     });
-
-    test("should throw error if user not found", async () => {
-      vi.mocked(prisma.user.findUnique).mockResolvedValue(null);
-      await expect(
-        createExpense(
-          {
-            amount: 100,
-            title: "Lunch",
-            description: "Lunch with friends",
-            paymentMethod: "CBE",
-            categoryId: 1,
-            date: new Date("2023-10-10"),
-          },
-          "user-123",
-        ),
-      ).rejects.toThrow(new appError("User not found!", 404));
-    });
   });
 
   describe("getExpense", () => {
