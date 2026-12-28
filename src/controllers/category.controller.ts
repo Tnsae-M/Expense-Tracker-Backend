@@ -34,7 +34,8 @@ export const updateCategories = catchAsync(
     if(!Number.isInteger(cid)||cid<=0){
       throw new appError("Invalid category id",400);
     }
-    const { name } = req.body;
+    const validData=CategorySchema.parse(req.body);
+    const { name } = validData;
     const updatedCategory = await updateCategory(cid, name);
     res.status(200).json({
       success: true,
