@@ -1,6 +1,15 @@
 import { ExpenseModel } from "../../prisma/generated/prisma/models/Expense";
 import { appError } from "../utils/appError";
 import { prisma } from "../config/lib";
+import { cache } from "../config/cache";
+import {
+  CACHE_KEYS,
+  CACHE_TTL,
+  hashQueryParams,
+  invalidateExpenseCaches,
+} from "../config/cache-keys";
+import { serializePrismaResult } from "../utils/prisma-serializer";
+import { getAllCategories } from "./category.service";
 import {
   expenseInputType,
   ExpenseQueryType,
@@ -13,19 +22,8 @@ async function createExpense(
   if (!data) {
     throw new appError("missing expected field(s)!", 400);
   }
-  //changing checkUser by id to util?
-  // const checkUser = await prisma.user.findUnique({
-  //   where: {
-  //     id: uid,
-  //   },
-  // });
-  // if (!checkUser) {
-  //   throw new appError("User not found!", 404);
-  // }
-  const cateId = data.categoryId;
-  const checkCategory = await prisma.category.findUnique({
-    where: { id: cateId },
-  });
+  const categories = await getAllCategories();
+  const checkCategory = categories.find((c) => c.id === data.categoryId);
   if (!checkCategory) {
     throw new appError("Category not found!", 404);
   }
@@ -36,6 +34,7 @@ async function createExpense(
       userId: uid,
     },
   });
+  await invalidateExpenseCaches(uid);
   return newExpense;
 }
 async function getExpense(filters: ExpenseQueryType, uid: string | undefined) {
@@ -51,53 +50,80 @@ async function getExpense(filters: ExpenseQueryType, uid: string | undefined) {
     minAmount,
   } = filters;
   const take = Number(limit);
-  let skip = (Number(page) - 1) * take;
-  if (skip <= 0) {
-    skip = 0;
+  const pageNum = Math.max(1, Number(page));
+  const skip = (pageNum - 1) * take;
+
+  const loadExpenses = async () => {
+    //define where clause for reuse in query
+    const whereCondition = {
+      id: id,
+      userId: uid,
+      category: category
+        ? {
+            name: { equals: category, mode: "insensitive" as const },
+          }
+        : undefined,
+      title: search
+        ? {
+            contains: search,
+            mode: "insensitive" as const,
+          }
+        : undefined,
+      date:
+        startDate || endDate
+          ? {
+              gte: startDate ? new Date(startDate) : undefined,
+              //the endDate doesn't filter by exact date due to timezoned date input
+              lte: endDate ? new Date(endDate) : undefined,
+            }
+          : undefined,
+      amount:
+        minAmount || maxAmount
+          ? {
+              gte: minAmount,
+              lte: maxAmount,
+            }
+          : undefined,
+    };
+    const [expenses, pageRecords] = await Promise.all([
+      prisma.expense.findMany({
+        where: whereCondition,
+        skip: skip,
+        take: take,
+        orderBy: { date: "desc" },
+      }),
+      prisma.expense.count({ where: whereCondition }),
+    ]);
+
+    return serializePrismaResult({ expenses, pageRecords });
+  };
+
+  if (!uid || search || pageNum > 10) {
+    return loadExpenses();
   }
 
-  //define where clause for reuse in prisma trx
-  const whereCondition = {
-    id: id,
-    userId: uid,
-    category: category
-      ? {
-          name: { equals: category, mode: "insensitive" as const },
-        }
-      : undefined,
-    title: search
-      ? {
-          contains: search,
-          mode: "insensitive" as const,
-        }
-      : undefined,
-    date:
-      startDate || endDate
-        ? {
-            gte: startDate ? new Date(startDate) : undefined,
-            //the endDate doesn't filter by exact date due to timezoned date input
-            lte: endDate ? new Date(endDate) : undefined,
-          }
-        : undefined,
-    amount:
-      minAmount || maxAmount
-        ? {
-            gte: minAmount,
-            lte: maxAmount,
-          }
-        : undefined,
-  };
-  const [expenses, pageRecords] = await prisma.$transaction([
-    prisma.expense.findMany({
-      where: whereCondition,
-      skip: skip,
-      take: take,
-      orderBy: { date: "desc" },
-    }),
-    prisma.expense.count({ where: whereCondition }),
+  const [expVer, catVer] = await Promise.all([
+    cache.getVersion(CACHE_KEYS.expVer(uid)),
+    cache.getVersion(CACHE_KEYS.CATEGORIES_VER),
   ]);
-
-  return { expenses, pageRecords };
+  const queryHash = hashQueryParams({
+    id,
+    category,
+    limit: take,
+    page: pageNum,
+    startDate,
+    endDate,
+    minAmount,
+    maxAmount,
+  });
+  return cache.getOrLoad(
+    CACHE_KEYS.expenseList(uid, expVer, catVer, queryHash),
+    loadExpenses,
+    {
+      ttlSec: CACHE_TTL.EXPENSE_LIST_SEC,
+      l1TtlMs: CACHE_TTL.EXPENSE_LIST_L1_MS,
+    },
+  );
 }
 async function updateExpense(
   data: Partial<expenseUpdateType>,
@@ -118,6 +144,7 @@ async function updateExpense(
     where: { id: id, userId: uid },
     data,
   });
+  await invalidateExpenseCaches(uid);
   return updatedExpense;
 }
 
@@ -131,6 +158,7 @@ async function deleteExpense(id: number, uid: string): Promise<ExpenseModel> {
   const deletedExpense = await prisma.expense.delete({
     where: { id: id, userId: uid },
   });
+  await invalidateExpenseCaches(uid);
   return deletedExpense;
 }
 export { createExpense, getExpense, updateExpense, deleteExpense };

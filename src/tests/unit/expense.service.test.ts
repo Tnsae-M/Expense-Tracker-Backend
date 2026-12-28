@@ -1,6 +1,8 @@
 import { test, expect, vi, describe, beforeEach } from "vitest";
 import { prisma } from "../../config/lib";
+import { cache } from "../../config/cache";
 import { appError } from "../../utils/appError";
+import { expenseQuerySchema } from "../../schemas/expense.schema";
 import {
   createExpense,
   getExpense,
@@ -11,7 +13,7 @@ import {
 vi.mock("../../config/lib", () => ({
   prisma: {
     user: { findUnique: vi.fn() },
-    category: { findUnique: vi.fn() },
+    category: { findUnique: vi.fn(), findMany: vi.fn() },
     expense: {
       create: vi.fn(),
       findMany: vi.fn(),
@@ -27,16 +29,14 @@ vi.mock("../../config/lib", () => ({
 describe("Expense Service", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    cache.clearL1();
   });
 
   describe("createExpense", () => {
-    test("should create expense successfully", async () => {
-      vi.mocked(prisma.user.findUnique).mockResolvedValue({
-        id: "user-123",
-      } as never);
-      vi.mocked(prisma.category.findUnique).mockResolvedValue({
-        id: 1,
-      } as never);
+    test("should create expense using cached categories without extra category.findUnique", async () => {
+      vi.mocked(prisma.category.findMany).mockResolvedValue([
+        { id: 1, name: "Food" },
+      ] as never);
       const mockExpense = {
         id: 1,
         amount: 100,
@@ -63,20 +63,81 @@ describe("Expense Service", () => {
         "user-123",
       );
       expect(result).toEqual(mockExpense);
+      expect(prisma.category.findUnique).not.toHaveBeenCalled();
+    });
+
+    test("should throw 404 when categoryId is not in cached categories", async () => {
+      vi.mocked(prisma.category.findMany).mockResolvedValue([
+        { id: 1, name: "Food" },
+      ] as never);
+
+      await expect(
+        createExpense(
+          {
+            amount: 50,
+            title: "Lunch",
+            description: "Desc",
+            paymentMethod: "Cash",
+            categoryId: 999,
+            date: new Date("2023-10-10"),
+          },
+          "user-123",
+        ),
+      ).rejects.toThrow(new appError("Category not found!", 404));
     });
   });
 
   describe("getExpense", () => {
-    test("should get expenses with pagination", async () => {
+    test("should get expenses with pagination via Promise.all without $transaction", async () => {
       const mockExpenses = [{ id: 1, amount: 100 }];
-      vi.mocked(prisma.$transaction).mockResolvedValue([
-        mockExpenses,
-        1,
-      ] as never);
+      vi.mocked(prisma.expense.findMany).mockResolvedValue(mockExpenses as never);
+      vi.mocked(prisma.expense.count).mockResolvedValue(1);
 
       const result = await getExpense({ limit: 10, page: 1 }, "user-123");
       expect(result.expenses).toEqual(mockExpenses);
       expect(result.pageRecords).toBe(1);
+      expect(prisma.$transaction).not.toHaveBeenCalled();
+    });
+
+    test("should cache paginated expense queries and invalidate on expense write", async () => {
+      vi.mocked(prisma.category.findMany).mockResolvedValue([{ id: 1, name: "Food" }] as never);
+      vi.mocked(prisma.expense.findMany).mockResolvedValue([{ id: 1, amount: 100 }] as never);
+      vi.mocked(prisma.expense.count).mockResolvedValue(1);
+      vi.mocked(prisma.expense.create).mockResolvedValue({ id: 2, amount: 50 } as never);
+
+      await getExpense({ limit: 10, page: 1 }, "user-123");
+      await getExpense({ limit: 10, page: 1 }, "user-123");
+      expect(prisma.expense.findMany).toHaveBeenCalledTimes(1);
+
+      await createExpense(
+        {
+          title: "Coffee",
+          description: "Latte",
+          amount: 50,
+          paymentMethod: "Cash",
+          date: new Date("2023-10-10"),
+          categoryId: 1,
+        },
+        "user-123",
+      );
+
+      await getExpense({ limit: 10, page: 1 }, "user-123");
+      expect(prisma.expense.findMany).toHaveBeenCalledTimes(2);
+    });
+
+    test("should bypass cache when free-text search filter is provided", async () => {
+      vi.mocked(prisma.expense.findMany).mockResolvedValue([{ id: 1, amount: 100 }] as never);
+      vi.mocked(prisma.expense.count).mockResolvedValue(1);
+
+      await getExpense({ limit: 10, page: 1, search: "coffee" }, "user-123");
+      await getExpense({ limit: 10, page: 1, search: "coffee" }, "user-123");
+      expect(prisma.expense.findMany).toHaveBeenCalledTimes(2);
+    });
+
+    test("expenseQuerySchema caps limit between 1 and 100", () => {
+      expect(() => expenseQuerySchema.parse({ limit: 101 })).toThrow();
+      expect(() => expenseQuerySchema.parse({ limit: 0 })).toThrow();
+      expect(expenseQuerySchema.parse({ limit: 50 }).limit).toBe(50);
     });
   });
 

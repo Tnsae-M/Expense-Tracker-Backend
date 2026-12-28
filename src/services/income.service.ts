@@ -1,4 +1,6 @@
 import { prisma } from "../config/lib";
+import { invalidateIncomeCaches } from "../config/cache-keys";
+import { fetchProfile } from "./user.service";
 import { appError } from "../utils/appError";
 import { incomeInputType, IncomeQueryType } from "../schemas/income.schema";
 import { IncomeModel } from "../../prisma/generated/prisma/models";
@@ -11,11 +13,7 @@ async function addIncome(
     throw new appError("missing required fields", 400);
   }
 
-  const user = await prisma.user.findUnique({
-    where: {
-      id: userId,
-    },
-  });
+  const user = await fetchProfile(userId);
   if (!user) {
     throw new appError("User not found", 404);
   }
@@ -26,6 +24,7 @@ async function addIncome(
       date: income.date ? new Date(income.date) : undefined,
     },
   });
+  await invalidateIncomeCaches(userId);
   return newIncome;
 }
 //--------
@@ -79,6 +78,7 @@ async function updateIncome(
     },
     data: data,
   });
+  await invalidateIncomeCaches(uid);
   return updatedIncome;
 }
 async function deleteIncome(id: number, userId: string): Promise<IncomeModel> {
@@ -91,6 +91,7 @@ async function deleteIncome(id: number, userId: string): Promise<IncomeModel> {
   const deleteIncome = await prisma.income.delete({
     where: { id: id },
   });
+  await invalidateIncomeCaches(userId);
   return deleteIncome;
 }
 export { addIncome, getIncomeByFilter, updateIncome, deleteIncome };
