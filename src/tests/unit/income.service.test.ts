@@ -1,5 +1,6 @@
 import { test, expect, vi, describe, beforeEach } from "vitest";
 import { prisma } from "../../config/lib";
+import { cache } from "../../config/cache";
 import { appError } from "../../utils/appError";
 import {
   addIncome,
@@ -24,6 +25,7 @@ vi.mock("../../config/lib", () => ({
 describe("Income Service", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    cache.clearL1();
   });
 
   describe("addIncome", () => {
@@ -53,6 +55,16 @@ describe("Income Service", () => {
         "user-123",
       );
       expect(result).toEqual(mockIncome);
+    });
+
+    test("should reuse cached user profile across consecutive addIncome calls", async () => {
+      vi.mocked(prisma.user.findUnique).mockResolvedValue({ id: "user-123" } as never);
+      vi.mocked(prisma.income.create).mockResolvedValue({ id: 1 } as never);
+
+      await addIncome({ amount: 500, source: "Salary", description: "One" }, "user-123");
+      await addIncome({ amount: 600, source: "Bonus", description: "Two" }, "user-123");
+
+      expect(prisma.user.findUnique).toHaveBeenCalledTimes(1);
     });
 
     test("should throw error if user not found", async () => {

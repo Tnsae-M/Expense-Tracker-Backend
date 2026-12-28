@@ -13,24 +13,29 @@ import analyticsRoute from "./routes/analytics.routes";
 import { globalErrorHandler } from "./middleware/error.guard";
 import { appError } from "./utils/appError";
 import { prisma } from "./config/lib";
+export function resolveTrustProxy(
+  raw: string | undefined = process.env.TRUST_PROXY,
+): boolean | number | string {
+  if (!raw || raw === "false" || raw === "true") {
+    return false;
+  }
+  const num = Number(raw);
+  if (Number.isInteger(num) && num >= 0) {
+    return num;
+  }
+  return raw;
+}
+
 const app = express();
-app.set("trust proxy", 1);
+app.set("trust proxy", resolveTrustProxy());
 app.use(express.json());
 app.use(helmet());
 app.use(cors()); // or cors({ origin: "http://localhost:3000" }) for specific origin of frontend
 if (process.env.NODE_ENV !== "production") {
   app.use(morgan("dev"));
 }
-app.use(globalLimiter);
 app.use(cookieParser());
-//defined routes
-app.use("/api/v1/users", userRoutes);
-app.use("/api/v1/auth", authRoutes);
-app.use("/api/v1/categories", categoryRoutes);
-app.use("/api/v1/expenses", expenseRoutes);
-app.use("/api/v1/income", incomeRoutes);
-app.use("/api/v1/analytics", analyticsRoute);
-//server status routes
+//server status routes (exempt from globalLimiter)
 app.get("/health", async (req: Request, res: Response) => {
   try {
     await prisma.$queryRaw`SELECT 1`;
@@ -50,6 +55,19 @@ app.get("/start", (req: Request, res: Response) => {
     message: "welcome to student expense tracker API",
   });
 });
+
+app.use(globalLimiter);
+app.use("/api/v1", (req, res, next) => {
+  res.setHeader("Cache-Control", "private, no-store");
+  next();
+});
+//defined routes
+app.use("/api/v1/users", userRoutes);
+app.use("/api/v1/auth", authRoutes);
+app.use("/api/v1/categories", categoryRoutes);
+app.use("/api/v1/expenses", expenseRoutes);
+app.use("/api/v1/income", incomeRoutes);
+app.use("/api/v1/analytics", analyticsRoute);
 app.use((req, res, next) => {
   next(new appError(`Can't find ${req.originalUrl} on this server`, 404));
 });

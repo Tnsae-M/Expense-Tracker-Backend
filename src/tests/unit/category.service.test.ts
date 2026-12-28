@@ -1,5 +1,6 @@
 import { test, expect, vi, describe, beforeEach } from "vitest";
 import { prisma } from "../../config/lib";
+import { cache } from "../../config/cache";
 import { appError } from "../../utils/appError";
 import {
   createCategory,
@@ -23,6 +24,7 @@ vi.mock("../../config/lib", () => ({
 describe("Category Service", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    cache.clearL1();
   });
 
   describe("createCategory", () => {
@@ -58,14 +60,32 @@ describe("Category Service", () => {
   });
 
   describe("getAllCategories", () => {
-    test("should return all categories", async () => {
+    test("should return all categories and serve subsequent calls from cache", async () => {
       const mockCategories = [{ id: 1, name: "Food" }, { id: 2, name: "Travel" }];
       vi.mocked(prisma.category.findMany).mockResolvedValue(mockCategories as never);
 
-      const result = await getAllCategories();
+      const first = await getAllCategories();
+      const second = await getAllCategories();
 
-      expect(result).toEqual(mockCategories);
+      expect(first).toEqual(mockCategories);
+      expect(second).toEqual(mockCategories);
       expect(prisma.category.findMany).toHaveBeenCalledTimes(1);
+    });
+
+    test("should invalidate category cache on createCategory, updateCategory, and deleteCategory", async () => {
+      vi.mocked(prisma.category.findMany)
+        .mockResolvedValueOnce([{ id: 1, name: "Food" }] as never)
+        .mockResolvedValueOnce([
+          { id: 1, name: "Food" },
+          { id: 2, name: "Travel" },
+        ] as never);
+      vi.mocked(prisma.category.findUnique).mockResolvedValue(null);
+      vi.mocked(prisma.category.create).mockResolvedValue({ id: 2, name: "Travel" } as never);
+
+      expect(await getAllCategories()).toHaveLength(1);
+      await createCategory({ name: "Travel" });
+      expect(await getAllCategories()).toHaveLength(2);
+      expect(prisma.category.findMany).toHaveBeenCalledTimes(2);
     });
   });
 

@@ -1,6 +1,12 @@
 import { prisma } from "../config/lib";
+import { cache } from "../config/cache";
+import {
+  CACHE_KEYS,
+  CACHE_TTL,
+  invalidateCategoryCaches,
+} from "../config/cache-keys";
 import { appError } from "../utils/appError";
-import { CategoryType, CategorySchema } from "../schemas/category.schema";
+import { CategoryType } from "../schemas/category.schema";
 
 async function createCategory(data: CategoryType): Promise<CategoryType> {
   const { name } = data;
@@ -19,14 +25,21 @@ async function createCategory(data: CategoryType): Promise<CategoryType> {
   const newCategory = await prisma.category.create({
     data: data,
   });
+  await invalidateCategoryCaches();
   return newCategory;
 }
-async function getAllCategories(): Promise<CategoryType[]> {
-  const categories = await prisma.category.findMany();
-  if (!categories) {
-    throw new appError("no categories found", 404);
-  }
-  return categories;
+async function getAllCategories(): Promise<{ id: number; name: string }[]> {
+  return cache.getOrLoad(
+    CACHE_KEYS.CATEGORIES_ALL,
+    async () => {
+      const categories = await prisma.category.findMany();
+      if (!categories) {
+        throw new appError("no categories found", 404);
+      }
+      return categories;
+    },
+    { ttlSec: CACHE_TTL.CATEGORIES_SEC, l1TtlMs: CACHE_TTL.CATEGORIES_L1_MS },
+  );
 }
 async function updateCategory(id: number, name: string): Promise<CategoryType> {
   if (!id || !name) {
@@ -40,6 +53,7 @@ async function updateCategory(id: number, name: string): Promise<CategoryType> {
       name: name,
     },
   });
+  await invalidateCategoryCaches();
   return updatedCategory;
 }
 async function deleteCategory(id: number) {
@@ -51,6 +65,7 @@ async function deleteCategory(id: number) {
       id: id,
     },
   });
+  await invalidateCategoryCaches();
   return deletedCategory;
 }
 export { createCategory, getAllCategories, updateCategory, deleteCategory };
