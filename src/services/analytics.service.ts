@@ -24,36 +24,38 @@ export const getMonthlyAnalytics = async function (
       lte: endDate,
     },
   };
-  const [
-    totalIncome,
-    totalExpense,
-    categoryGroups,
-    topSpendingCategory,
-    userBudget,
-  ] = await prisma.$transaction([
-    prisma.income.aggregate({
-      _sum: { amount: true },
-      where: whereClause,
-    }),
-    prisma.expense.aggregate({
-      _sum: { amount: true },
-      where: whereClause,
-    }),
-    prisma.expense.groupBy({
-      by: ["categoryId"],
-      _sum: { amount: true },
-      where: { ...whereClause, categoryId: targetId },
-    }),
-    prisma.expense.groupBy({
-      by: ["categoryId"],
-      _sum: { amount: true },
-      where: whereClause,
-    }),
-    prisma.user.findUnique({
-      where: { id: userId },
-      select: { monthlyBudget: true },
-    }),
-  ]);
+  const [totalIncome, totalExpense, categoryGroups, userBudget] =
+    await prisma.$transaction([
+      prisma.income.aggregate({
+        _sum: { amount: true },
+        where: whereClause,
+      }),
+      prisma.expense.aggregate({
+        _sum: { amount: true },
+        where: whereClause,
+      }),
+      prisma.expense.groupBy({
+        by: ["categoryId"],
+        _sum: { amount: true },
+        orderBy: { _sum: { amount: "desc" } },
+        where: { ...whereClause, categoryId: targetId },
+      }),
+      prisma.user.findUnique({
+        where: { id: userId },
+        select: { monthlyBudget: true },
+      }),
+    ]);
+
+  // Reuse categoryGroups when no category filter is set to avoid a duplicate groupBy query
+  const topSpendingCategory = category
+    ? await prisma.expense.groupBy({
+        by: ["categoryId"],
+        _sum: { amount: true },
+        orderBy: { _sum: { amount: "desc" } },
+        take: 1,
+        where: whereClause,
+      })
+    : categoryGroups;
   const budget = Number(userBudget?.monthlyBudget || 0);
   const monthlyIncome = Number(totalIncome._sum.amount);
   const monthlyExpense = Number(totalExpense._sum.amount);
@@ -67,19 +69,11 @@ export const getMonthlyAnalytics = async function (
     category: categoryMap.get(group.categoryId) || "Unknown",
     totalSpent: Number(group._sum.amount || 0),
   }));
-  categorySummary.sort((a, b) => b.totalSpent - a.totalSpent);
-  const topSpending = topSpendingCategory.map((gr) => {
-    return {
-      name: categoryMap.get(gr.categoryId),
-      totalSpent: Number(gr._sum.amount || 0),
-    };
-  });
-  topSpending.sort((a, b) => b.totalSpent - a.totalSpent);
   const topSpendingSummary =
-    topSpending.length > 0
+    topSpendingCategory.length > 0
       ? {
-          name: topSpending[0].name,
-          totalSpent: topSpending[0].totalSpent,
+          name: categoryMap.get(topSpendingCategory[0].categoryId),
+          totalSpent: Number(topSpendingCategory[0]._sum.amount || 0),
         }
       : null;
   const remainingBalance = monthlyIncome - monthlyExpense;

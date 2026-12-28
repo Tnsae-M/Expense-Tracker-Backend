@@ -33,9 +33,11 @@ describe("Analytics Service", () => {
         mockTotalIncome,
         mockTotalExpense,
         mockCategoryGroups,
-        mockTopSpending,
         mockUserBudget,
       ] as never);
+      vi.mocked(prisma.expense.groupBy).mockResolvedValue(
+        mockTopSpending as never,
+      );
 
       const filter = { month: 11, year: 2023, category: "Food" };
       const result = await getMonthlyAnalytics(filter, "user-123");
@@ -48,6 +50,32 @@ describe("Analytics Service", () => {
       expect(result.top_spending_category?.name).toBe("Food");
       expect(result.top_spending_category?.totalSpent).toBe(2000);
       expect(result.categorySpending[0].category).toBe("Food");
+    });
+
+    test("should reuse categoryGroups for top spending when category filter is omitted", async () => {
+      vi.mocked(prisma.category.findMany).mockResolvedValue([
+        { id: 1, name: "Food" },
+        { id: 2, name: "Transport" },
+      ] as never);
+
+      vi.mocked(prisma.$transaction).mockResolvedValue([
+        { _sum: { amount: 5000 } },
+        { _sum: { amount: 2500 } },
+        [
+          { categoryId: 1, _sum: { amount: 2000 } },
+          { categoryId: 2, _sum: { amount: 500 } },
+        ],
+        { monthlyBudget: 4000 },
+      ] as never);
+
+      const result = await getMonthlyAnalytics(
+        { month: 11, year: 2023 },
+        "user-123",
+      );
+
+      expect(result.top_spending_category?.name).toBe("Food");
+      expect(result.top_spending_category?.totalSpent).toBe(2000);
+      expect(result.categorySpending).toHaveLength(2);
     });
   });
 });
